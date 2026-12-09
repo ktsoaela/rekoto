@@ -17,6 +17,8 @@ export function defaultSettings(): Settings {
     countdown: true,
     resolution: 1080,
     fps: 30,
+    format: 'mp4',
+    quality: 'balanced',
     studioForScreen: false,
     studioForWindow: true,
     studioPadding: 0.06,

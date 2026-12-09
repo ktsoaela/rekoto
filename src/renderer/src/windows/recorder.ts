@@ -1,7 +1,20 @@
-import type { Layout, RecorderConfig } from '@shared/types'
+import type { Layout, RecorderConfig, Settings } from '@shared/types'
 import { Compositor } from '../studio/Compositor'
 import { renderBackground } from '../studio/background'
 import { FrameSource } from '../studio/frames'
+
+function videoBitrate(height: number, quality: Settings['quality']): number {
+  const base = height >= 1440 ? 16_000_000 : height >= 1080 ? 9_000_000 : height >= 720 ? 5_000_000 : 2_500_000
+  if (quality === 'high') return Math.round(base * 1.25)
+  if (quality === 'small') return Math.round(base * 0.45)
+  return base
+}
+
+function audioBitrate(quality: Settings['quality']): number {
+  if (quality === 'high') return 192_000
+  if (quality === 'small') return 96_000
+  return 160_000
+}
 
 const api = window.api
 const even = (n: number): number => Math.max(2, Math.round(n / 2) * 2)
@@ -178,10 +191,11 @@ export async function runRecorder(): Promise<void> {
     }
 
     const mimeType = pickMime(options.format)
+    const quality = settings.quality ?? 'balanced'
     const rec = new MediaRecorder(out, {
       mimeType: mimeType || undefined,
-      videoBitsPerSecond: H >= 1440 ? 16_000_000 : H >= 1080 ? 9_000_000 : 5_000_000,
-      audioBitsPerSecond: 160_000
+      videoBitsPerSecond: videoBitrate(H, quality),
+      audioBitsPerSecond: audioBitrate(quality)
     })
 
     let chain = Promise.resolve()

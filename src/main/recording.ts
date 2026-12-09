@@ -11,7 +11,7 @@ import {
   wallpaperFile,
   type CleanState
 } from './clean-desktop'
-import { toMp4 } from './ffmpeg'
+import { toMp4, toWebm } from './ffmpeg'
 import { broadcastState, type BrowserName } from './native-bridge'
 import { createRouteWindow, hideFromCapture } from './windows'
 
@@ -393,14 +393,16 @@ export class RecordingManager {
       fs.mkdirSync(settings.saveFolder, { recursive: true })
       const title = (s.options.title ?? '').replace(/[<>:"/\\|?*\x00-\x1f]/g, '').replace(/\s+/g, ' ').trim().slice(0, 120)
       const base = title || `Recording ${fileStamp()}`
-      const ext = s.options.format === 'webm' ? 'webm' : 'mp4'
+      const format = s.options.format ?? settings.format ?? 'mp4'
+      const ext = format === 'webm' ? 'webm' : 'mp4'
       let target = path.join(settings.saveFolder, `${base}.${ext}`)
       for (let i = 2; fs.existsSync(target); i++) target = path.join(settings.saveFolder, `${base} (${i}).${ext}`)
-      // WebM is already what MediaRecorder writes, so it is saved as-is (instant).
+      const height = settings.resolution
+      const quality = settings.quality ?? 'balanced'
       const encodeP =
         ext === 'webm'
-          ? fs.promises.copyFile(s.tmpPath, target).then(() => target)
-          : toMp4(s.tmpPath, target, /h264|avc1/i.test(s.mime), settings.fps)
+          ? toWebm(s.tmpPath, target, settings.fps, quality, height)
+          : toMp4(s.tmpPath, target, /h264|avc1/i.test(s.mime), settings.fps, quality, height)
       const [out] = await Promise.all([encodeP, restoreP])
       saved = out
       fs.rmSync(s.tmpPath, { force: true })

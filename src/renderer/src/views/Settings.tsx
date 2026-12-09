@@ -88,14 +88,25 @@ export default function SettingsView({ settings, update }: Props) {
                 </button>
               </div>
             </Row>
-            <Row label="File format" desc="H.264 video with AAC audio. It plays in every common player.">
-              <span className="pill">MP4</span>
+            <Row label="File format" desc="MP4 plays everywhere. WebM is smaller and fine in Chrome, Edge, and Firefox.">
+              <select className="input" value={settings.format} onChange={(e) => void update({ format: e.target.value as Settings['format'] })}>
+                <option value="mp4">MP4</option>
+                <option value="webm">WebM</option>
+              </select>
+            </Row>
+            <Row label="File size" desc="Small caps height at 720p and compresses harder for chat and email.">
+              <select className="input" value={settings.quality} onChange={(e) => void update({ quality: e.target.value as Settings['quality'] })}>
+                <option value="high">High</option>
+                <option value="balanced">Balanced</option>
+                <option value="small">Small</option>
+              </select>
             </Row>
           </Section>
 
           <Section id="recording" title="Recording" desc="Quality and start behavior.">
-            <Row label="Resolution" desc="Output video height.">
+            <Row label="Resolution" desc="Capture height. Small file size may scale this down on save.">
               <select className="input" value={settings.resolution} onChange={(e) => void update({ resolution: Number(e.target.value) as Settings['resolution'] })}>
+                <option value={480}>480p</option>
                 <option value={720}>720p (HD)</option>
                 <option value={1080}>1080p (Full HD)</option>
                 <option value={1440}>1440p (QHD)</option>

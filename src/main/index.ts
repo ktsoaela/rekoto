@@ -270,7 +270,7 @@ async function startFromExtension(msg: Extract<ExtMessage, { type: 'start' }>): 
     cleanDesktop: settings.cleanDesktopEnabled,
     keepWindowIds: [],
     title: o?.title,
-    format: o?.format,
+    format: o?.format ?? settings.format,
     showControls: o?.controls
   }
   const from =

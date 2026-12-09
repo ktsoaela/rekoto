@@ -41,8 +41,12 @@ export interface Settings {
   micEnabled: boolean
   systemAudio: boolean
   countdown: boolean
-  resolution: 720 | 1080 | 1440
+  resolution: 480 | 720 | 1080 | 1440
   fps: 30 | 60
+  /** Output container. WebM skips H.264 conversion and stays smaller for the web. */
+  format: 'mp4' | 'webm'
+  /** Encode size/compression. Small caps height and uses a higher CRF. */
+  quality: 'high' | 'balanced' | 'small'
   studioForScreen: boolean
   studioForWindow: boolean
   /** Padding around the captured frame in studio mode, fraction of output height. */

@@ -94,7 +94,8 @@ export default function Record({ settings, update, busy, capturing }: Props) {
         studio: mode === 'camera' ? true : studio,
         cleanDesktop: clean && !!info?.cleanDesktopSupported,
         keepWindowIds: keep,
-        title: title.trim() || undefined
+        title: title.trim() || undefined,
+        format: settings.format
       }
       await window.api.invoke('rec:start', opts)
       setTitle('')
@@ -288,7 +289,9 @@ export default function Record({ settings, update, busy, capturing }: Props) {
             {starting ? 'Starting…' : 'Start recording'}
           </button>
           <p className="fine">
-            {settings.resolution}p · {settings.fps} fps{settings.countdown ? ' · 3 second countdown' : ''} · stop with <kbd>Alt</kbd>
+            {settings.resolution}p · {settings.fps} fps · {settings.format.toUpperCase()} ·{' '}
+            {settings.quality === 'high' ? 'High' : settings.quality === 'small' ? 'Small' : 'Balanced'}
+            {settings.countdown ? ' · 3s countdown' : ''} · stop with <kbd>Alt</kbd>
             <kbd>Shift</kbd>
             <kbd>S</kbd>
           </p>
