@@ -106,6 +106,7 @@ option:checked { background-color: var(--accent); color: var(--accent-ink); }
 .status.bad { color: var(--bad); }
 .status.rec { color: var(--rec); }
 .mask { display: flex; align-items: center; gap: 8px; cursor: pointer; user-select: none; }
+.mask-note { font-size: 11px; color: var(--muted, #888); max-width: 220px; line-height: 1.35; }
 .mask input { position: absolute; opacity: 0; pointer-events: none; }
 .toggle { position: relative; width: 34px; height: 20px; border-radius: 999px; background: var(--line-strong); transition: background .15s; flex: none; }
 .toggle::after { content: ''; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.25); transition: transform .15s, background .15s; }

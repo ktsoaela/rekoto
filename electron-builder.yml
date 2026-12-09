@@ -13,13 +13,24 @@ extraResources:
     to: native-host
   - from: extensions
     to: extensions
-artifactName: Rekoto-Setup.${ext}
+forceCodeSigning: false
 win:
-  target: nsis
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
   icon: build/icon.ico
+  forceCodeSigning: false
 nsis:
   oneClick: false
   allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
   shortcutName: Rekoto
   uninstallDisplayName: Rekoto
-  artifactName: Rekoto-Setup.${ext}
+  artifactName: Rekoto-Setup-${version}.${ext}
+portable:
+  artifactName: Rekoto-${version}.${ext}

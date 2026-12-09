@@ -201,7 +201,7 @@ export default function Record({ settings, update, busy, capturing }: Props) {
               )}
               <div className="note">
                 <Icon name="shield" size={16} />
-                <span>With the browser extension connected, bookmarks and toolbars are cropped out and password fields are masked.</span>
+                <span>With the browser extension connected, bookmarks and toolbars are cropped out, and passwords are covered in the video — not on your screen while you type.</span>
               </div>
             </div>
           )}

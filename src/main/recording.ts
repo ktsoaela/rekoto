@@ -13,6 +13,7 @@ import {
 } from './clean-desktop'
 import { toMp4, toWebm } from './ffmpeg'
 import { broadcastState, type BrowserName } from './native-bridge'
+import { mapSecretMasks } from './secret-masks'
 import { createRouteWindow, hideFromCapture } from './windows'
 
 const BROWSER_TITLE = /(Google Chrome|Mozilla Firefox|Microsoft​? Edge)\s*$/
@@ -70,12 +71,23 @@ function hwndOf(sourceId: string): number | null {
   return m ? Number(m[1]) : null
 }
 
-function clampRect(r: Rect): Rect | null {
+function clampRect(r: Rect, min = 0.05): Rect | null {
   const x = Math.max(0, Math.min(1, r.x))
   const y = Math.max(0, Math.min(1, r.y))
   const w = Math.min(1 - x, r.w - (x - r.x))
   const h = Math.min(1 - y, r.h - (y - r.y))
-  return w > 0.05 && h > 0.05 ? { x, y, w, h } : null
+  return w > min && h > min ? { x, y, w, h } : null
+}
+
+function rectsEqual(a: Rect[] | null | undefined, b: Rect[] | null | undefined): boolean {
+  if (a === b) return true
+  if (!a?.length && !b?.length) return true
+  if (!a || !b || a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) {
+    const d = Math.abs(a[i].x - b[i].x) + Math.abs(a[i].y - b[i].y) + Math.abs(a[i].w - b[i].w) + Math.abs(a[i].h - b[i].h)
+    if (d >= 0.001) return false
+  }
+  return true
 }
 
 function fileStamp(): string {
@@ -128,10 +140,13 @@ export class RecordingManager {
       this.state.status === 'countdown' ||
       this.state.status === 'recording' ||
       this.state.status === 'paused'
+    // Never drive live-page CSS masking from the recording session — the compositor
+    // paints secret covers into the video only, so the user can still see what they type.
+    // (Extension "Always mask passwords" still uses lcAlwaysMask for live CSS if wanted.)
     broadcastState({
       recording: live,
       paused: this.state.status === 'paused',
-      mask: settings.maskPasswords && live,
+      mask: false,
       trackTitle: this.s?.track?.title ?? null,
       trackBrowser: this.s?.track?.browser ?? null
     })
@@ -231,7 +246,7 @@ export class RecordingManager {
       out: fs.createWriteStream(tmpPath),
       mime: '',
       display,
-      layout: { crop: null, camera: null },
+      layout: { crop: null, camera: null, masks: null },
       track,
       region: from?.region && from.region.w > 4 && from.region.h > 4 ? from.region : null,
       clean: null,
@@ -363,6 +378,9 @@ export class RecordingManager {
       return
     }
     s.canceled = cancel
+    // Drop video masks immediately so a stuck cover cannot linger after stop.
+    s.layout.masks = null
+    s.recorder?.webContents.send('recorder:layout', s.layout)
     this.setState({ status: 'processing' })
     this.unregisterShortcuts()
     s.recorder?.webContents.send('recorder:command', cancel ? 'cancel' : 'stop')
@@ -420,6 +438,8 @@ export class RecordingManager {
     const s = this.s
     this.unregisterShortcuts()
     if (s) {
+      s.layout.masks = null
+      if (s.recorder && !s.recorder.isDestroyed()) s.recorder.webContents.send('recorder:layout', s.layout)
       s.out.destroy()
       await this.teardown(s)
       fs.rmSync(s.tmpPath, { force: true })
@@ -543,16 +563,49 @@ export class RecordingManager {
 
   handleViewport(browser: BrowserName, title: string, info: ViewportInfo): void {
     const s = this.s
-    if (!s?.track || !getSettings().cropBrowserChrome) return
-    if (s.track.browser && s.track.browser !== browser) return
-    if (!s.track.browser && !titlesMatch(s.track.title, title)) return
-    s.track.browser = browser
-    const crop = this.computeCrop(info)
-    const prev = s.layout.crop
-    if (crop && prev && Math.abs(crop.x - prev.x) + Math.abs(crop.y - prev.y) + Math.abs(crop.w - prev.w) + Math.abs(crop.h - prev.h) < 0.002)
+    if (!s) return
+    const settings = getSettings()
+    if (!settings.cropBrowserChrome && !settings.maskPasswords) return
+
+    const tracked = s.track
+    if (tracked) {
+      if (tracked.browser && tracked.browser !== browser) return
+      if (!tracked.browser && !titlesMatch(tracked.title, title)) return
+      tracked.browser = browser
+    } else if (s.options.mode !== 'screen') {
+      // Window capture without a browser track: ignore unrelated tab reports.
       return
-    s.layout.crop = crop
-    s.recorder?.webContents.send('recorder:layout', s.layout)
+    }
+
+    let changed = false
+    if (settings.cropBrowserChrome && tracked) {
+      const crop = this.computeCrop(info)
+      const prev = s.layout.crop
+      const same =
+        crop &&
+        prev &&
+        Math.abs(crop.x - prev.x) + Math.abs(crop.y - prev.y) + Math.abs(crop.w - prev.w) + Math.abs(crop.h - prev.h) < 0.002
+      if (!same) {
+        s.layout.crop = crop
+        changed = true
+      }
+    }
+
+    if (settings.maskPasswords) {
+      const masks = this.computeMasks(info)
+      if (info.secrets?.length) {
+        console.log('[mask] secrets', info.secrets.length, '→ masks', masks?.length ?? 0)
+      }
+      if (!rectsEqual(s.layout.masks, masks)) {
+        s.layout.masks = masks
+        changed = true
+      }
+    } else if (s.layout.masks?.length) {
+      s.layout.masks = null
+      changed = true
+    }
+
+    if (changed) s.recorder?.webContents.send('recorder:layout', s.layout)
   }
 
   private computeCrop(v: ViewportInfo): Rect | null {
@@ -579,6 +632,13 @@ export class RecordingManager {
       return clampRect({ x: (v.screenX + border - d.x) / d.width, y: (v.screenY + topUi - d.y) / d.height, w: innerW / d.width, h: innerH / d.height })
     }
     return null
+  }
+
+  /** Map secret field client rects into the same normalized capture space as crop. */
+  private computeMasks(v: ViewportInfo): Rect[] | null {
+    const s = this.s
+    if (!s) return null
+    return mapSecretMasks(v, s.options.mode, s.display.bounds)
   }
 
   // ---- overlay windows ----

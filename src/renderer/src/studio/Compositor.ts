@@ -106,9 +106,11 @@ export class Compositor {
         ctx.roundRect(dx, dy, dw, dh, r)
         ctx.clip()
         ctx.drawImage(img, sx, sy, sw, sh, dx, dy, dw, dh)
+        this.drawMasks(sx, sy, sw, sh, dx, dy, dw, dh)
         ctx.restore()
       } else {
         ctx.drawImage(img, sx, sy, sw, sh, dx, dy, dw, dh)
+        this.drawMasks(sx, sy, sw, sh, dx, dy, dw, dh)
       }
     }
 
@@ -118,6 +120,60 @@ export class Compositor {
       const cx = Math.min(W - d / 2, Math.max(d / 2, cam.x * W))
       const cy = Math.min(H - d / 2, Math.max(d / 2, cam.y * H))
       this.drawCameraCircle(camera.frame, camera.width, camera.height, cx, cy, d)
+    }
+  }
+
+  /**
+   * Cover secret fields in the recorded frame only. Masks are normalized to the full
+   * capture; we map them through the active crop into the drawn screen rect.
+   */
+  private drawMasks(sx: number, sy: number, sw: number, sh: number, dx: number, dy: number, dw: number, dh: number): void {
+    const masks = this.layout.masks
+    const screen = this.o.screen
+    if (!masks?.length || !screen || sw <= 0 || sh <= 0) return
+    const vw = screen.width
+    const vh = screen.height
+    const { ctx } = this
+    for (const m of masks) {
+      const mx = m.x * vw
+      const my = m.y * vh
+      const mw = m.w * vw
+      const mh = m.h * vh
+      const left = Math.max(sx, mx)
+      const top = Math.max(sy, my)
+      const right = Math.min(sx + sw, mx + mw)
+      const bottom = Math.min(sy + sh, my + mh)
+      if (right - left < 1 || bottom - top < 1) continue
+      const ox = dx + ((left - sx) / sw) * dw
+      const oy = dy + ((top - sy) / sh) * dh
+      const ow = ((right - left) / sw) * dw
+      const oh = ((bottom - top) / sh) * dh
+      // Solid cover so the viewer never sees typed characters (including "show password").
+      ctx.fillStyle = '#2a2a2a'
+      ctx.fillRect(ox, oy, ow, oh)
+      ctx.save()
+      ctx.beginPath()
+      ctx.rect(ox, oy, ow, oh)
+      ctx.clip()
+      ctx.fillStyle = 'rgba(180,180,180,0.55)'
+      const step = Math.max(5, Math.min(12, oh * 0.28))
+      for (let t = -oh; t < ow + oh; t += step) {
+        ctx.beginPath()
+        ctx.moveTo(ox + t, oy)
+        ctx.lineTo(ox + t + oh, oy + oh)
+        ctx.lineWidth = Math.max(2, step * 0.35)
+        ctx.strokeStyle = 'rgba(120,120,120,0.7)'
+        ctx.stroke()
+      }
+      // Disc row so it reads as a password cover, not a glitch.
+      const disc = Math.max(3, Math.min(8, oh * 0.22))
+      const cy = oy + oh / 2
+      for (let x = ox + disc * 1.5; x < ox + ow - disc; x += disc * 2.2) {
+        ctx.beginPath()
+        ctx.arc(x, cy, disc * 0.45, 0, Math.PI * 2)
+        ctx.fill()
+      }
+      ctx.restore()
     }
   }
 

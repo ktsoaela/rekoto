@@ -223,8 +223,6 @@ $('pause').addEventListener('click', async () => {
   await send({ type: 'popup:pause' })
   setTimeout(refresh, 250)
 })
-$('alwaysMask').addEventListener('change', (e) => send({ type: 'popup:alwaysMask', value: e.target.checked }))
-
 // ---------- screenshot ----------
 
 const SHOTS = {
@@ -278,7 +276,6 @@ async function refresh() {
   if (!r) return
   const first = !status
   status = r
-  $('alwaysMask').checked = !!r.alwaysMask
   const rec = r.state && r.state.recording
   const st = $('status')
   if (!r.appConnected) {

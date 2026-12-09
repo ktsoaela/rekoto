@@ -99,6 +99,11 @@ export interface CameraLayout {
 export interface Layout {
   crop: Rect | null
   camera: CameraLayout | null
+  /**
+   * Password / secret field covers in the same normalized space as `crop`
+   * (fraction of the captured screen or window). Painted only in the recording.
+   */
+  masks: Rect[] | null
 }
 
 export interface RecorderConfig {
@@ -162,6 +167,8 @@ export interface ViewportInfo {
   innerWidth: number
   innerHeight: number
   zoom: number
+  /** Secret field bounds in CSS viewport (client) pixels — for video-only masking. */
+  secrets?: Rect[]
 }
 
 export const MEDIA_SCHEME = 'lcmedia'

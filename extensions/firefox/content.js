@@ -1,5 +1,6 @@
-// Masks password and other secret fields while the desktop app is recording,
-// and reports the page viewport so the recorder can crop out tabs, address bar and bookmarks.
+// Reports viewport (toolbar crop) and secret field bounds for VIDEO-ONLY covers.
+// Never paints over the live page — you can see and edit passwords; the recorder
+// paints covers into the output frames only.
 ;(() => {
   if (window.__RekotoContent) return
   window.__RekotoContent = true
@@ -20,31 +21,15 @@
     'input[autocomplete="otp"]'
   ].join(',')
 
-  const CSS = `
-html.lc-mask :is(${SECRET_SELECTOR}) {
-  color: transparent !important;
-  -webkit-text-fill-color: transparent !important;
-  text-shadow: none !important;
-  caret-color: transparent !important;
-  -webkit-text-security: disc !important;
-  background-image: repeating-linear-gradient(-45deg, rgba(128,128,128,.45) 0 6px, rgba(128,128,128,.2) 6px 12px) !important;
-}
-html.lc-mask :is(${SECRET_SELECTOR})::selection { background: transparent !important; color: transparent !important; }
-html.lc-mask :is(${SECRET_SELECTOR})::placeholder { color: transparent !important; }
-html.lc-mask :is(${SECRET_SELECTOR}):-webkit-autofill { -webkit-text-fill-color: transparent !important; }
-/* Soft-hide common page-level password manager banners drawn in the document */
-html.lc-mask [data-lastpass-icon-root],
-html.lc-mask [data-dashlane-root],
-html.lc-mask [data-bwfilled],
-html.lc-mask iframe[src*="chrome-extension://"] { opacity: 0 !important; pointer-events: none !important; }
-`
+  /** Strip any leftover live-mask CSS from older Rekoto builds. */
+  function clearLiveMask() {
+    document.documentElement.classList.remove('lc-mask')
+    document.getElementById('lc-mask-style')?.remove()
+  }
 
-  let styleEl = null
-  let masked = false
-
-  // Fields that were ever password fields stay masked, even if a "show password" toggle switches them to text.
+  // Tag password fields so "show password" toggles still report as secrets.
   const tag = (root) => {
-    if (!root.querySelectorAll) return
+    if (!root || !root.querySelectorAll) return
     root.querySelectorAll('input[type="password"]').forEach((el) => el.setAttribute('data-lc-secret', ''))
   }
 
@@ -60,30 +45,53 @@ html.lc-mask iframe[src*="chrome-extension://"] { opacity: 0 !important; pointer
     }
   })
 
-  function setMask(on) {
-    masked = !!on
-    if (masked && !styleEl) {
-      styleEl = document.createElement('style')
-      styleEl.id = 'lc-mask-style'
-      styleEl.textContent = CSS
-      ;(document.head || document.documentElement).appendChild(styleEl)
+  /** Secret field bounds in CSS viewport pixels — for the recorder compositor only. */
+  function collectSecrets() {
+    const out = []
+    const seen = new Set()
+    const add = (root) => {
+      if (!root?.querySelectorAll) return
+      for (const el of root.querySelectorAll(SECRET_SELECTOR)) {
+        if (seen.has(el)) continue
+        seen.add(el)
+        if (!(el instanceof Element)) continue
+        const r = el.getBoundingClientRect()
+        if (r.width < 2 || r.height < 2) continue
+        if (r.bottom < 0 || r.right < 0 || r.top > window.innerHeight || r.left > window.innerWidth) continue
+        const style = getComputedStyle(el)
+        if (style.visibility === 'hidden' || style.display === 'none' || Number(style.opacity) === 0) continue
+        out.push({
+          x: Math.max(0, r.left),
+          y: Math.max(0, r.top),
+          w: Math.min(window.innerWidth, r.right) - Math.max(0, r.left),
+          h: Math.min(window.innerHeight, r.bottom) - Math.max(0, r.top)
+        })
+      }
+      for (const frame of root.querySelectorAll('iframe')) {
+        try {
+          if (frame.contentDocument) add(frame.contentDocument)
+        } catch (_) {
+          /* cross-origin */
+        }
+      }
     }
-    document.documentElement.classList.toggle('lc-mask', masked)
+    add(document)
+    return out.filter((r) => r.w >= 2 && r.h >= 2).slice(0, 40)
   }
 
   const start = () => {
+    clearLiveMask()
     tag(document)
     observer.observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['type'] })
   }
   if (document.documentElement) start()
   else document.addEventListener('DOMContentLoaded', start, { once: true })
 
-  api.storage.local.get(['lcMask', 'lcAlwaysMask']).then((v) => setMask(v.lcMask || v.lcAlwaysMask)).catch(() => {})
+  // Drop stale storage flags from older builds that painted the live page.
+  api.storage.local.remove(['lcMask']).catch(() => {})
   api.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local') return
-    if ('lcMask' in changes || 'lcAlwaysMask' in changes) {
-      api.storage.local.get(['lcMask', 'lcAlwaysMask']).then((v) => setMask(v.lcMask || v.lcAlwaysMask))
-    }
+    if ('lcMask' in changes || 'lcAlwaysMask' in changes) clearLiveMask()
   })
 
   // ---------- screenshot helpers ----------
@@ -110,34 +118,34 @@ html.lc-mask iframe[src*="chrome-extension://"] { opacity: 0 !important; pointer
       const layer = root.querySelector('.layer')
       const box = root.querySelector('.box')
       const size = root.querySelector('.size')
-      let start = null
+      let startPt = null
       const rectFrom = (e) => {
-        const x = Math.min(start.x, e.clientX), y = Math.min(start.y, e.clientY)
-        return { x, y, w: Math.abs(e.clientX - start.x), h: Math.abs(e.clientY - start.y) }
+        const x = Math.min(startPt.x, e.clientX), y = Math.min(startPt.y, e.clientY)
+        return { x, y, w: Math.abs(e.clientX - startPt.x), h: Math.abs(e.clientY - startPt.y) }
       }
       const finish = async (result) => {
         window.removeEventListener('keydown', onKey, true)
         host.remove()
-        await frames(2) // make sure the overlay is gone from the next captured frame
+        await frames(2)
         await sleep(30)
         resolve(result)
       }
       const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); finish({ cancel: true }) } }
       layer.addEventListener('mousedown', (e) => {
         e.preventDefault()
-        start = { x: e.clientX, y: e.clientY }
+        startPt = { x: e.clientX, y: e.clientY }
         layer.style.background = 'transparent'
         box.style.display = 'block'
       })
       layer.addEventListener('mousemove', (e) => {
-        if (!start) return
+        if (!startPt) return
         const r = rectFrom(e)
         Object.assign(box.style, { left: r.x + 'px', top: r.y + 'px', width: r.w + 'px', height: r.h + 'px' })
         Object.assign(size.style, { display: 'block', left: r.x + 'px', top: Math.max(0, r.y - 24) + 'px' })
         size.textContent = `${Math.round(r.w)} × ${Math.round(r.h)}`
       })
       layer.addEventListener('mouseup', (e) => {
-        if (!start) return
+        if (!startPt) return
         const r = rectFrom(e)
         if (r.w < 6 || r.h < 6) return finish({ cancel: true })
         finish({ rect: r, vw: window.innerWidth, vh: window.innerHeight, dpr: window.devicePixelRatio })
@@ -147,7 +155,6 @@ html.lc-mask iframe[src*="chrome-extension://"] { opacity: 0 !important; pointer
     })
   }
 
-  // Full page: the background scrolls us step by step and captures each viewport.
   let fp = null
   function fpStart() {
     const se = document.scrollingElement || document.documentElement
@@ -162,7 +169,6 @@ html.lc-mask iframe[src*="chrome-extension://"] { opacity: 0 !important; pointer
     }
   }
   function hideFixed() {
-    // After the first screen, fixed headers/footers would repeat in every slice: hide them.
     for (const el of document.querySelectorAll('body *')) {
       const pos = getComputedStyle(el).position
       if ((pos === 'fixed' || pos === 'sticky') && el.style.visibility !== 'hidden') {
@@ -175,7 +181,7 @@ html.lc-mask iframe[src*="chrome-extension://"] { opacity: 0 !important; pointer
     if (hide && fp && !fp.hidden.length) hideFixed()
     window.scrollTo(0, y)
     await frames(2)
-    await sleep(120) // let lazy images and sticky layout settle
+    await sleep(120)
     return { y: window.scrollY }
   }
   function fpEnd() {
@@ -188,15 +194,24 @@ html.lc-mask iframe[src*="chrome-extension://"] { opacity: 0 !important; pointer
   }
 
   api.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
-    if (!msg || window.top !== window) return
+    if (!msg) return
+    if (msg.type === 'mask:clear') {
+      clearLiveMask()
+      sendResponse({ ok: true })
+      return true
+    }
+    if (window.top !== window) return
     if (msg.type === 'viewport') {
+      clearLiveMask()
+      tag(document)
       sendResponse({
         screenX: window.screenX,
         screenY: window.screenY,
         outerWidth: window.outerWidth,
         outerHeight: window.outerHeight,
         innerWidth: window.innerWidth,
-        innerHeight: window.innerHeight
+        innerHeight: window.innerHeight,
+        secrets: collectSecrets()
       })
       return true
     }
@@ -219,7 +234,6 @@ html.lc-mask iframe[src*="chrome-extension://"] { opacity: 0 !important; pointer
     }
   })
 
-  // Wake the background service worker so it can reconnect to the desktop app.
   try {
     api.runtime.sendMessage({ type: 'app:status' }).catch(() => undefined)
   } catch (_) {

@@ -92,8 +92,10 @@ function onAppMessage(msg) {
   if (!msg) return
   if (msg.type === 'app') {
     appConnected = !!msg.connected
-    if (appConnected) post({ type: 'hello', browser: BROWSER })
-    else {
+    if (appConnected) {
+      post({ type: 'hello', browser: BROWSER })
+      clearLiveMasksInTabs()
+    } else {
       // App quit/crash: pipe drops but this native host stays up, so onDisconnect never runs.
       for (const p of pending.values()) p.reject(new Error('Rekoto desktop app disconnected'))
       pending.clear()
@@ -111,23 +113,43 @@ function onAppMessage(msg) {
   }
 }
 
+function clearLiveMasksInTabs() {
+  // Older builds painted the live page; force every tab back to normal when recording ends.
+  void api.tabs.query({}).then((tabs) => {
+    for (const t of tabs) {
+      if (t.id == null) continue
+      try {
+        api.tabs.sendMessage(t.id, { type: 'mask:clear' }).catch(() => {})
+      } catch (_) {
+        /* restricted page */
+      }
+    }
+  })
+  void api.storage.local.remove(['lcMask'])
+}
+
 function applyState(s) {
   const wasRecording = state.recording
   state = { ...state, ...s }
-  api.storage.local.set({ lcMask: !!state.mask })
+  // Never drive live-page CSS. Password covers belong in the recorded video only.
+  void api.storage.local.remove(['lcMask'])
   api.action.setBadgeText({ text: state.recording ? (state.paused ? '❚❚' : 'REC') : '' })
   api.action.setBadgeBackgroundColor({ color: state.paused ? '#ffc400' : '#e5322d' })
-  const tracking =
-    state.recording && (!state.trackBrowser || state.trackBrowser === BROWSER) && (state.trackTitle || trackWindowId != null)
+  // While recording, always poll the active (or tracked) tab so password rects reach the
+  // compositor even for full-screen captures that have no window track title.
+  const tracking = state.recording && (!state.trackBrowser || state.trackBrowser === BROWSER)
   if (tracking && !viewportTimer) {
-    viewportTimer = setInterval(reportViewport, 400)
+    viewportTimer = setInterval(reportViewport, 250)
     void reportViewport()
   }
   if (!tracking && viewportTimer) {
     clearInterval(viewportTimer)
     viewportTimer = null
   }
-  if (wasRecording && !state.recording) trackWindowId = null
+  if (wasRecording && !state.recording) {
+    trackWindowId = null
+    clearLiveMasksInTabs()
+  }
 }
 
 // ---------- viewport tracking (crop browser chrome while recording) ----------
@@ -187,7 +209,7 @@ async function measure(tab) {
 
 async function reportViewport() {
   try {
-    const tab = await findTrackedTab()
+    const tab = (await findTrackedTab()) || (await activeTab())
     if (!tab) return
     const info = await measure(tab)
     post({ type: 'viewport', browser: BROWSER, title: tab.title || '', info })
@@ -341,12 +363,17 @@ async function shotFullPage() {
 const handlers = {
   'popup:get': async () => {
     connect()
-    const v = await api.storage.local.get('lcAlwaysMask')
-    return { appConnected, hostError, state, browser: BROWSER, alwaysMask: !!v.lcAlwaysMask }
+    // Drop leftover live-mask flags from older builds.
+    void api.storage.local.remove(['lcMask', 'lcAlwaysMask'])
+    clearLiveMasksInTabs()
+    return { appConnected, hostError, state, browser: BROWSER, alwaysMask: false }
   },
   'popup:stop': async () => post({ type: 'stop' }),
   'popup:pause': async () => post({ type: state.paused ? 'resume' : 'pause' }),
-  'popup:alwaysMask': async (m) => api.storage.local.set({ lcAlwaysMask: !!m.value }),
+  'popup:alwaysMask': async () => {
+    void api.storage.local.remove(['lcAlwaysMask', 'lcMask'])
+    clearLiveMasksInTabs()
+  },
   'rec:devices': async () => ask({ type: 'devices' }, 8000),
   'rec:start': async (m) => startRecording(m.opts || { mode: 'tab' }),
   'shot:visible': async (m) => (m.seconds > 0 ? shotDelayed(m.seconds) : shotVisible()),
