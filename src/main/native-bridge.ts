@@ -131,7 +131,16 @@ export function broadcastState(s: Omit<ExtState, 'type'>): void {
 }
 
 export function stopBridge(): void {
-  for (const c of clients) c.socket.destroy()
+  // Tell extensions to drop mask/tracking before the pipe dies (host may stay alive).
+  broadcastState({ recording: false, paused: false, mask: false, trackTitle: null, trackBrowser: null })
+  for (const c of clients) {
+    try {
+      c.socket.end()
+    } catch {
+      c.socket.destroy()
+    }
+  }
+  clients.clear()
   server?.close()
   server = null
 }

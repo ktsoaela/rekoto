@@ -111,6 +111,8 @@ export interface RecState {
   pausedMs: number
   pausedAt: number | null
   error: string | null
+  /** Non-fatal notice (e.g. mic busy — recording without it). */
+  warning: string | null
   lastSaved: string | null
 }
 

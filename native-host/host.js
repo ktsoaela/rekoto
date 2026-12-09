@@ -59,7 +59,11 @@ function connect() {
   })
   socket.on('error', () => {})
   socket.on('close', () => {
-    if (connected) sendToBrowser({ type: 'app', connected: false })
+    if (connected) {
+      // Clear mask/recording before connected:false so a stuck lcMask cannot linger after crash/quit.
+      sendToBrowser({ type: 'state', recording: false, paused: false, mask: false, trackTitle: null, trackBrowser: null })
+      sendToBrowser({ type: 'app', connected: false })
+    }
     connected = false
     socket = null
     setTimeout(connect, 2000)

@@ -22,11 +22,18 @@ export default function Controls() {
   const paused = state?.status === 'paused'
   const processing = state?.status === 'processing'
 
+  const warning = state?.warning
+
   return (
-    <div className="controls">
+    <div className="controls" title={warning ?? undefined}>
       <span className="grip" aria-hidden="true" />
       <span className={`rec-dot ${paused ? 'paused' : ''}`} />
       <span className="timer">{processing ? 'Saving' : formatDuration(elapsed / 1000)}</span>
+      {warning && (
+        <span className="ctl-warn" title={warning} aria-label={warning}>
+          <Icon name="alert" size={14} />
+        </span>
+      )}
       <span className="divider" />
       <div className="controls-buttons">
         <button className="ctl" title={paused ? 'Resume (Alt+Shift+P)' : 'Pause (Alt+Shift+P)'} onClick={() => act(paused ? 'resume' : 'pause')} disabled={processing}>

@@ -97,7 +97,7 @@ function titlesMatch(trackTitle: string, tabTitle: string): boolean {
 }
 
 export class RecordingManager {
-  state: RecState = { status: 'idle', startedAt: null, pausedMs: 0, pausedAt: null, error: null, lastSaved: null }
+  state: RecState = { status: 'idle', startedAt: null, pausedMs: 0, pausedAt: null, error: null, warning: null, lastSaved: null }
   private s: Session | null = null
   /** Source the next getDisplayMedia call should resolve to. */
   pendingSource: { id: string; audio: boolean } | null = null
@@ -156,6 +156,18 @@ export class RecordingManager {
       this.s.ready.reject(err)
       if (this.state.status === 'recording' || this.state.status === 'paused') void this.fail(err)
     })
+    ipcMain.handle('recorder:warn', (_e, msg: string) => {
+      if (!msg || typeof msg !== 'string') return
+      this.setState({ warning: msg })
+    })
+    ipcMain.handle('recorder:camera-unavailable', () => {
+      const s = this.s
+      if (!s) return
+      if (s.bubble && !s.bubble.isDestroyed()) s.bubble.destroy()
+      s.bubble = null
+      s.layout.camera = null
+      if (s.recorder && !s.recorder.isDestroyed()) s.recorder.webContents.send('recorder:layout', s.layout)
+    })
     ipcMain.handle('bubble:config', () => ({ cameraDeviceId: getSettings().cameraDeviceId, mode: this.s?.options.mode }))
     ipcMain.handle('bubble:size', (_e, size: number) => {
       const b = this.s?.bubble
@@ -190,7 +202,7 @@ export class RecordingManager {
     if (this.active) throw new Error('A recording is already in progress')
     const settings = getSettings()
     updateSettings({ lastMode: options.mode })
-    this.setState({ status: 'preparing', error: null, startedAt: null, pausedMs: 0, pausedAt: null })
+    this.setState({ status: 'preparing', error: null, warning: null, startedAt: null, pausedMs: 0, pausedAt: null })
 
     const tmpDir = path.join(app.getPath('userData'), 'tmp')
     fs.mkdirSync(tmpDir, { recursive: true })
@@ -261,6 +273,10 @@ export class RecordingManager {
           return null
         })
       }
+
+      // Let the Record page drop preview tracks (triggered by preparing) before we open devices again.
+      await wait(120)
+      if (this.s !== s) return
 
       if (options.camera) s.bubble = this.createBubble(display, options.mode === 'camera')
       s.layout.camera = options.camera && options.mode !== 'camera' && s.bubble ? this.cameraFromBubble(s.bubble) : null
@@ -366,7 +382,7 @@ export class RecordingManager {
       await restoreP
       fs.rmSync(s.tmpPath, { force: true })
       this.s = null
-      this.setState({ status: 'idle', startedAt: null })
+      this.setState({ status: 'idle', startedAt: null, warning: null })
       return
     }
 
@@ -393,6 +409,7 @@ export class RecordingManager {
       error = `Could not save the video: ${(e as Error).message}. The raw recording is kept at ${s.tmpPath}`
     }
     this.s = null
+    // Keep soft-degrade warning so the shell can show it after Saving finishes.
     this.setState({ status: 'idle', startedAt: null, lastSaved: saved, error })
     if (saved) this.onSaved(saved)
   }
@@ -406,7 +423,7 @@ export class RecordingManager {
       fs.rmSync(s.tmpPath, { force: true })
     }
     this.s = null
-    this.setState({ status: 'idle', startedAt: null, error: silent ? null : err.message })
+    this.setState({ status: 'idle', startedAt: null, error: silent ? null : err.message, warning: null })
     this.showMain()
   }
 
@@ -441,8 +458,11 @@ export class RecordingManager {
 
   /** Emergency restore when the app quits during a recording. */
   async shutdown(): Promise<void> {
-    if (this.s) {
-      const s = this.s
+    const s = this.s
+    this.s = null
+    // Clear extension mask / tracking before the bridge pipe goes away.
+    this.setState({ status: 'idle', startedAt: null, pausedMs: 0, pausedAt: null, warning: null, error: null })
+    if (s) {
       s.out.destroy()
       await this.teardown(s)
     }

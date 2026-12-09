@@ -74,6 +74,7 @@ export default function App() {
   const processing = rec?.status === 'processing'
   const busy = !!rec && rec.status !== 'idle'
   const error = rec?.error && rec.error !== dismissed ? rec.error : null
+  const warning = rec?.warning && rec.warning !== dismissed ? rec.warning : null
   const logo = settings.background.logoPath
   const workspace = settings.workspaceName || 'Personal workspace'
   const used = disk ? disk.total - disk.free : 0
@@ -186,12 +187,16 @@ export default function App() {
         </aside>
 
         <main className="content">
-          {(processing || error) && (
-            <div className={`toast ${error ? 'toast-error' : 'toast-info'}`} role="status">
-              <Icon name={error ? 'alert' : 'clock'} />
-              <span>{error ?? 'Saving your recording…'}</span>
-              {error && (
-                <button className="icon-btn sm" onClick={() => setDismissed(rec!.error)} aria-label="Dismiss">
+          {(processing || error || warning) && (
+            <div className={`toast ${error ? 'toast-error' : warning && !processing ? 'toast-warn' : 'toast-info'}`} role="status">
+              <Icon name={error || warning ? 'alert' : 'clock'} />
+              <span>{error ?? (processing ? 'Saving your recording…' : warning)}</span>
+              {(error || warning) && !processing && (
+                <button
+                  className="icon-btn sm"
+                  onClick={() => setDismissed(error ?? warning)}
+                  aria-label="Dismiss"
+                >
                   <Icon name="x" size={16} />
                 </button>
               )}
@@ -213,7 +218,7 @@ export default function App() {
               settings={settings}
               update={update}
               busy={busy}
-              capturing={rec?.status === 'recording' || rec?.status === 'paused' || rec?.status === 'processing'}
+              capturing={busy}
             />
           )}
           {tab === 'settings' && <SettingsView settings={settings} update={update} />}

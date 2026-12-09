@@ -23,6 +23,45 @@ function pickMime(format?: 'mp4' | 'webm'): string {
   return candidates.find((m) => MediaRecorder.isTypeSupported(m)) ?? ''
 }
 
+function isSoftDeviceError(e: unknown): boolean {
+  const name = (e as DOMException)?.name
+  return name === 'NotReadableError' || name === 'AbortError' || name === 'NotFoundError' || name === 'OverconstrainedError'
+}
+
+function softDeviceWarning(kind: 'microphone' | 'camera', e: unknown): string {
+  const name = (e as DOMException)?.name
+  if (name === 'NotFoundError' || name === 'OverconstrainedError') {
+    return kind === 'microphone' ? 'Microphone not available — recording without it.' : 'Camera not available — recording without it.'
+  }
+  return kind === 'microphone'
+    ? 'Microphone in use by another app — recording without it.'
+    : 'Camera in use by another app — recording without it.'
+}
+
+/** Open a device; if an exact id fails or the device is busy, retry without exact once. */
+async function openUserMedia(
+  kind: 'audio' | 'video',
+  deviceId: string | undefined,
+  extra?: MediaTrackConstraints
+): Promise<MediaStream> {
+  const keyed =
+    kind === 'audio'
+      ? { audio: { ...(extra ?? {}), deviceId: deviceId ? { exact: deviceId } : undefined }, video: false }
+      : { video: { ...(extra ?? {}), deviceId: deviceId ? { exact: deviceId } : undefined }, audio: false }
+  try {
+    return await navigator.mediaDevices.getUserMedia(keyed)
+  } catch (e) {
+    const name = (e as DOMException)?.name
+    // Only relax an exact deviceId when the pin itself failed — busy/permission still bubble up.
+    if (!deviceId || (name !== 'OverconstrainedError' && name !== 'NotFoundError')) throw e
+    const loose =
+      kind === 'audio'
+        ? { audio: { ...(extra ?? {}) }, video: false }
+        : { video: { ...(extra ?? {}) }, audio: false }
+    return await navigator.mediaDevices.getUserMedia(loose)
+  }
+}
+
 export async function runRecorder(): Promise<void> {
   const streams: MediaStream[] = []
   const sources: FrameSource[] = []
@@ -30,6 +69,7 @@ export async function runRecorder(): Promise<void> {
     const cfg = await api.invoke<RecorderConfig>('recorder:config')
     const { options, settings } = cfg
     let layout: Layout = cfg.layout
+    const warnings: string[] = []
 
     let screenStream: MediaStream | null = null
     if (options.mode !== 'camera') {
@@ -46,29 +86,47 @@ export async function runRecorder(): Promise<void> {
       streams.push(screenStream)
     }
 
-    const camStream = options.camera
-      ? await navigator.mediaDevices.getUserMedia({
-          video: {
-            deviceId: settings.cameraDeviceId ? { exact: settings.cameraDeviceId } : undefined,
-            width: { ideal: 1280 },
-            height: { ideal: 720 },
-            frameRate: { ideal: 30 }
-          }
+    let camStream: MediaStream | null = null
+    if (options.camera) {
+      try {
+        camStream = await openUserMedia('video', settings.cameraDeviceId || undefined, {
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+          frameRate: { ideal: 30 }
         })
-      : null
-    if (camStream) streams.push(camStream)
+        streams.push(camStream)
+      } catch (e) {
+        if (options.mode === 'camera') throw e
+        if (isSoftDeviceError(e)) {
+          console.warn('[recorder] camera unavailable, continuing without it:', (e as Error)?.name, (e as Error)?.message)
+          warnings.push(softDeviceWarning('camera', e))
+          await api.invoke('recorder:camera-unavailable')
+        } else {
+          throw e
+        }
+      }
+    }
 
-    const micStream = options.mic
-      ? await navigator.mediaDevices.getUserMedia({
-          audio: {
-            deviceId: settings.micDeviceId ? { exact: settings.micDeviceId } : undefined,
-            echoCancellation: true,
-            noiseSuppression: true,
-            autoGainControl: true
-          }
+    let micStream: MediaStream | null = null
+    if (options.mic) {
+      try {
+        micStream = await openUserMedia('audio', settings.micDeviceId || undefined, {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true
         })
-      : null
-    if (micStream) streams.push(micStream)
+        streams.push(micStream)
+      } catch (e) {
+        if (isSoftDeviceError(e)) {
+          console.warn('[recorder] mic unavailable, continuing without it:', (e as Error)?.name, (e as Error)?.message)
+          warnings.push(softDeviceWarning('microphone', e))
+        } else {
+          throw e
+        }
+      }
+    }
+
+    if (warnings.length) await api.invoke('recorder:warn', warnings.join(' '))
 
     const screenSrc = screenStream ? new FrameSource(screenStream.getVideoTracks()[0]) : null
     const camSrc = camStream ? new FrameSource(camStream.getVideoTracks()[0]) : null
@@ -195,8 +253,10 @@ export async function runRecorder(): Promise<void> {
         : err.name === 'NotFoundError' || err.name === 'OverconstrainedError'
           ? 'The selected camera or microphone was not found. Pick another device in Settings.'
           : err.name === 'NotReadableError'
-            ? 'The camera or microphone is in use by another app.'
-            : err.message || String(e)
+            ? 'The camera or microphone is in use by another app. Close the other app or turn that device off in Rekoto.'
+            : err.message === 'No video frames from capture source'
+              ? 'No video frames from the display. Another app may be sharing the screen — stop that share and try again.'
+              : err.message || String(e)
     await api.invoke('recorder:error', msg)
   }
 }

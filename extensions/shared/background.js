@@ -93,6 +93,12 @@ function onAppMessage(msg) {
   if (msg.type === 'app') {
     appConnected = !!msg.connected
     if (appConnected) post({ type: 'hello', browser: BROWSER })
+    else {
+      // App quit/crash: pipe drops but this native host stays up, so onDisconnect never runs.
+      for (const p of pending.values()) p.reject(new Error('Rekoto desktop app disconnected'))
+      pending.clear()
+      applyState({ recording: false, paused: false, mask: false, trackTitle: null, trackBrowser: null })
+    }
   } else if (msg.type === 'state') {
     appConnected = true
     applyState(msg)

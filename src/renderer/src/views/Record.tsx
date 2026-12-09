@@ -106,7 +106,7 @@ export default function Record({ settings, update, busy, capturing }: Props) {
   }
 
   const windows = sources.filter((s) => s.kind === 'window')
-  // Keep camera and mic open through the countdown: the recorder then reuses the warm devices.
+  // Drop previews as soon as preparing starts so the recorder is not fighting the shell for devices.
   const live = !capturing
 
   return (

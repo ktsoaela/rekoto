@@ -272,6 +272,7 @@ input[type='checkbox'] { accent-color: var(--accent); }
 }
 .toast span { flex: 1; }
 .toast-info { background: var(--accent-soft); border-color: var(--accent); color: var(--text); }
+.toast-warn { background: var(--warn-soft); border-color: rgba(180, 120, 0, 0.25); color: var(--warn); }
 .toast-error { background: var(--danger-soft); border-color: rgba(192, 38, 45, 0.25); color: var(--danger); }
 .inline-alert { padding: 10px 14px; border-radius: var(--radius-sm); font-size: 13px; margin: 10px 0; }
 .inline-alert.error { background: var(--danger-soft); color: var(--danger); }
@@ -519,6 +520,7 @@ input:focus-visible + .switch { box-shadow: 0 0 0 4px var(--accent-ring); }
 .ctl:hover:not(:disabled) { background: rgba(255, 255, 255, 0.16); }
 .ctl-stop { background: #ffc400; color: #141414; padding: 0 14px; }
 .ctl-stop:hover:not(:disabled) { background: #ffb300; }
+.ctl-warn { display: inline-flex; color: #ffc400; -webkit-app-region: no-drag; }
 .rec-dot:not(.paused) { animation: pulse 1.4s ease-in-out infinite; }
 .btn .rec-dot { animation: none; }
 .rec-dot.paused { background: #ffc400; animation: none; }
