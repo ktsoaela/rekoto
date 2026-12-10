@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Rekoto Recorder",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Screenshots (visible, full page, area, screen), annotation, text extraction and screen recording with the Rekoto desktop app. Masks passwords and hides bookmarks while recording.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAqOnPvSJpeAAH1+su5UbjIG7pdSU899hBx2hkVmIHPeEhCxATfFMmndqoVp3TYKJGFYEaHhQST50Z5DcilskwYMwJzYgYQBQK5Wfgn74xIrG9Q80wgdZL4v2dGB41RvXZRLvBhKIQ5WnvhiCPeSkf7HS6fX9twDeXHsyMA14uFErDOG/Ic/HDBTkOS403h8phftae6sUZcSkN9q6tFzGw1sp6jbtfu0E4MZI5hKx+oKGyqpybmDgS4Zka8qppLph91F44Si3T+hLbsyiLYA4KE44M8V5suCG45RtHbHm6KoAjXI5G1urwdkYoTG+Z24GiMyYxpZ7l7Mv3kUd2a59itwIDAQAB",
   "permissions": [

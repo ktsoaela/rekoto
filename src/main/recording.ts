@@ -117,6 +117,8 @@ export class RecordingManager {
   private standbyRecorder: BrowserWindow | null = null
   private countdownWin: BrowserWindow | null = null
   private controlsWin: BrowserWindow | null = null
+  /** Capture-excluded chip that shows the live password while the page CSS-masks it. */
+  private peekWin: BrowserWindow | null = null
   private configWaiters = new Map<number, (cfg: unknown) => void>()
 
   constructor(
@@ -140,16 +142,16 @@ export class RecordingManager {
       this.state.status === 'countdown' ||
       this.state.status === 'recording' ||
       this.state.status === 'paused'
-    // Never drive live-page CSS masking from the recording session — the compositor
-    // paints secret covers into the video only, so the user can still see what they type.
-    // (Extension "Always mask passwords" still uses lcAlwaysMask for live CSS if wanted.)
+    // CSS mask on the page (same path as 9a44096) so secrets are burned into the capture.
+    // A capture-excluded peek chip shows the live value to the person typing.
     broadcastState({
       recording: live,
       paused: this.state.status === 'paused',
-      mask: false,
+      mask: settings.maskPasswords && live,
       trackTitle: this.s?.track?.title ?? null,
       trackBrowser: this.s?.track?.browser ?? null
     })
+    if (!live || !settings.maskPasswords) this.hidePeek()
   }
 
   private registerIpc(): void {
@@ -451,6 +453,7 @@ export class RecordingManager {
 
   private destroyOverlays(s: Session): void {
     this.hideCountdown(s)
+    this.hidePeek()
     if (s.controls && !s.controls.isDestroyed()) s.controls.hide()
     for (const w of [s.bubble, s.recorder]) if (w && !w.isDestroyed()) w.destroy()
     s.countdown = s.controls = s.bubble = s.recorder = null
@@ -488,6 +491,7 @@ export class RecordingManager {
       s.out.destroy()
       await this.teardown(s)
     }
+    this.hidePeek()
     for (const w of [this.standbyRecorder, this.countdownWin, this.controlsWin]) if (w && !w.isDestroyed()) w.destroy()
     this.standbyRecorder = this.countdownWin = this.controlsWin = null
   }
@@ -639,6 +643,93 @@ export class RecordingManager {
     const s = this.s
     if (!s) return null
     return mapSecretMasks(v, s.options.mode, s.display.bounds)
+  }
+
+  // ---- password peek (visible to you, hidden from capture) ----
+
+  handleSecretPeek(msg: {
+    value: string | null
+    screenX: number
+    screenY: number
+    w: number
+    h: number
+    dpr?: number
+  }): void {
+    if (!this.active || !getSettings().maskPasswords) {
+      this.hidePeek()
+      return
+    }
+    if (msg.value == null) {
+      this.hidePeek()
+      return
+    }
+    // Extension reports CSS px; Electron setBounds wants DIP (≈ CSS px on Windows).
+    const fieldX = Math.round(msg.screenX)
+    const fieldY = Math.round(msg.screenY)
+    const fieldW = Math.max(160, Math.round(msg.w || 200))
+    const chipH = 34
+    const gap = 8
+    let x = fieldX
+    let y = fieldY - chipH - gap
+    const display = screen.getDisplayNearestPoint({ x: fieldX + Math.round(fieldW / 2), y: fieldY })
+    const wa = display.workArea
+    if (y < wa.y) y = fieldY + Math.max(24, Math.round(msg.h || 24)) + gap
+    x = Math.max(wa.x, Math.min(x, wa.x + wa.width - fieldW))
+    y = Math.max(wa.y, Math.min(y, wa.y + wa.height - chipH))
+
+    const win = this.ensurePeekWindow(fieldW, chipH)
+    if (!win || win.isDestroyed()) return
+    win.setBounds({ x, y, width: fieldW, height: chipH })
+    const text = msg.value.length ? msg.value : '· · ·'
+    void win.webContents
+      .executeJavaScript(
+        `(() => { const el = document.getElementById('chip'); if (!el) return; el.textContent = ${JSON.stringify(text)}; el.className = ${JSON.stringify(msg.value.length ? '' : 'empty')}; })()`
+      )
+      .catch(() => undefined)
+    if (!win.isVisible()) win.showInactive()
+  }
+
+  private ensurePeekWindow(width: number, height: number): BrowserWindow | null {
+    if (this.peekWin && !this.peekWin.isDestroyed()) {
+      hideFromCapture(this.peekWin)
+      return this.peekWin
+    }
+    const html = `<!doctype html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;background:transparent;overflow:hidden}
+#chip{box-sizing:border-box;height:34px;padding:0 12px;border-radius:8px;border:1px solid #3a3a3a;
+  background:#141414;color:#f5f5f5;font:600 13px/34px "Plus Jakarta Sans","Segoe UI",system-ui,sans-serif;
+  white-space:pre;overflow:hidden;text-overflow:ellipsis;letter-spacing:.02em}
+#chip.empty{color:#888}
+</style></head><body><div id="chip" class="empty">· · ·</div></body></html>`
+    const win = new BrowserWindow({
+      width,
+      height,
+      frame: false,
+      transparent: true,
+      resizable: false,
+      skipTaskbar: true,
+      alwaysOnTop: true,
+      focusable: false,
+      hasShadow: false,
+      show: false,
+      backgroundColor: '#00000000',
+      webPreferences: { sandbox: true, contextIsolation: true }
+    })
+    win.setAlwaysOnTop(true, 'screen-saver')
+    win.setIgnoreMouseEvents(true)
+    hideFromCapture(win)
+    void win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`)
+    this.peekWin = win
+    win.on('closed', () => {
+      if (this.peekWin === win) this.peekWin = null
+    })
+    return win
+  }
+
+  private hidePeek(): void {
+    const w = this.peekWin
+    this.peekWin = null
+    if (w && !w.isDestroyed()) w.destroy()
   }
 
   // ---- overlay windows ----

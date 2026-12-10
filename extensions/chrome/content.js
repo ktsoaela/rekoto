@@ -1,6 +1,6 @@
-// Reports viewport (toolbar crop) and secret field bounds for VIDEO-ONLY covers.
-// Never paints over the live page — you can see and edit passwords; the recorder
-// paints covers into the output frames only.
+// While Rekoto is recording, secret fields are covered on the page (so the capture
+// cannot show what you type). A capture-excluded peek chip in the desktop app shows
+// the live value to you. When recording ends, the page returns to normal immediately.
 ;(() => {
   if (window.__RekotoContent) return
   window.__RekotoContent = true
@@ -21,31 +21,135 @@
     'input[autocomplete="otp"]'
   ].join(',')
 
-  /** Strip any leftover live-mask CSS from older Rekoto builds. */
-  function clearLiveMask() {
-    document.documentElement.classList.remove('lc-mask')
-    document.getElementById('lc-mask-style')?.remove()
-  }
+  // Improved vs the old hatch: discs + visible caret so typing still feels responsive.
+  const CSS = `
+html.lc-mask :is(${SECRET_SELECTOR}) {
+  color: transparent !important;
+  -webkit-text-fill-color: transparent !important;
+  text-shadow: none !important;
+  caret-color: #ffc400 !important;
+  -webkit-text-security: disc !important;
+  background-color: #2f2f2f !important;
+  background-image: none !important;
+  border-color: #555 !important;
+}
+html.lc-mask :is(${SECRET_SELECTOR})::selection { background: rgba(255,196,0,.25) !important; color: transparent !important; }
+html.lc-mask :is(${SECRET_SELECTOR})::placeholder { color: transparent !important; }
+html.lc-mask :is(${SECRET_SELECTOR}):-webkit-autofill {
+  -webkit-text-fill-color: transparent !important;
+  transition: background-color 99999s ease-out;
+  box-shadow: 0 0 0 1000px #2f2f2f inset !important;
+}
+html.lc-mask [data-lastpass-icon-root],
+html.lc-mask [data-dashlane-root],
+html.lc-mask [data-bwfilled],
+html.lc-mask iframe[src*="chrome-extension://"] { opacity: 0 !important; pointer-events: none !important; }
+`
 
-  // Tag password fields so "show password" toggles still report as secrets.
+  let styleEl = null
+  let masked = false
+  let peekEl = null
+  let peekTimer = 0
+
   const tag = (root) => {
     if (!root || !root.querySelectorAll) return
-    root.querySelectorAll('input[type="password"]').forEach((el) => el.setAttribute('data-lc-secret', ''))
+    root.querySelectorAll('input[type="password"]').forEach((el) => {
+      el.setAttribute('data-lc-secret', '')
+      bindPeek(el)
+    })
+    root.querySelectorAll(SECRET_SELECTOR).forEach((el) => bindPeek(el))
   }
 
   const observer = new MutationObserver((muts) => {
     for (const m of muts) {
       if (m.type === 'attributes' && m.target instanceof HTMLInputElement && m.target.type === 'password') {
         m.target.setAttribute('data-lc-secret', '')
+        bindPeek(m.target)
       }
       for (const n of m.addedNodes) {
-        if (n instanceof HTMLInputElement && n.type === 'password') n.setAttribute('data-lc-secret', '')
-        else if (n.nodeType === 1) tag(n)
+        if (n instanceof HTMLInputElement && n.type === 'password') {
+          n.setAttribute('data-lc-secret', '')
+          bindPeek(n)
+        } else if (n.nodeType === 1) tag(n)
       }
     }
   })
 
-  /** Secret field bounds in CSS viewport pixels — for the recorder compositor only. */
+  function setMask(on) {
+    masked = !!on
+    if (masked && !styleEl) {
+      styleEl = document.createElement('style')
+      styleEl.id = 'lc-mask-style'
+      styleEl.textContent = CSS
+      ;(document.head || document.documentElement).appendChild(styleEl)
+    }
+    document.documentElement.classList.toggle('lc-mask', masked)
+    if (!masked) {
+      clearPeek()
+      styleEl?.remove()
+      styleEl = null
+    }
+  }
+
+  function clearLiveMask() {
+    masked = false
+    document.documentElement.classList.remove('lc-mask')
+    document.getElementById('lc-mask-style')?.remove()
+    styleEl = null
+    clearPeek()
+  }
+
+  function clearPeek() {
+    peekEl = null
+    window.clearTimeout(peekTimer)
+    try {
+      api.runtime.sendMessage({ type: 'secret-peek', value: null }).catch(() => {})
+    } catch (_) {
+      /* ignore */
+    }
+  }
+
+  function sendPeek(el) {
+    if (!masked || !(el instanceof HTMLInputElement)) return
+    const r = el.getBoundingClientRect()
+    if (r.width < 2 || r.height < 2) return
+    try {
+      api.runtime.sendMessage({
+        type: 'secret-peek',
+        value: el.value,
+        screenX: window.screenX + r.left,
+        screenY: window.screenY + r.top,
+        w: r.width,
+        h: r.height,
+        dpr: window.devicePixelRatio || 1
+      }).catch(() => {})
+    } catch (_) {
+      /* ignore */
+    }
+  }
+
+  const bound = new WeakSet()
+  function bindPeek(el) {
+    if (!(el instanceof HTMLInputElement) || bound.has(el)) return
+    bound.add(el)
+    el.addEventListener('focus', () => {
+      peekEl = el
+      sendPeek(el)
+    })
+    el.addEventListener('input', () => {
+      if (peekEl === el) sendPeek(el)
+    })
+    el.addEventListener('blur', () => {
+      if (peekEl === el) {
+        peekEl = null
+        // Small delay so focus moving between secret fields does not flicker the chip off.
+        peekTimer = window.setTimeout(() => {
+          if (!peekEl) clearPeek()
+        }, 120)
+      }
+    })
+  }
+
   function collectSecrets() {
     const out = []
     const seen = new Set()
@@ -80,18 +184,18 @@
   }
 
   const start = () => {
-    clearLiveMask()
     tag(document)
     observer.observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['type'] })
   }
   if (document.documentElement) start()
   else document.addEventListener('DOMContentLoaded', start, { once: true })
 
-  // Drop stale storage flags from older builds that painted the live page.
-  api.storage.local.remove(['lcMask']).catch(() => {})
+  api.storage.local.get(['lcMask', 'lcAlwaysMask']).then((v) => setMask(!!(v.lcMask || v.lcAlwaysMask))).catch(() => {})
   api.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local') return
-    if ('lcMask' in changes || 'lcAlwaysMask' in changes) clearLiveMask()
+    if ('lcMask' in changes || 'lcAlwaysMask' in changes) {
+      api.storage.local.get(['lcMask', 'lcAlwaysMask']).then((v) => setMask(!!(v.lcMask || v.lcAlwaysMask)))
+    }
   })
 
   // ---------- screenshot helpers ----------
@@ -99,7 +203,6 @@
   const frames = (n = 2) => new Promise((r) => { const step = () => (n-- <= 0 ? r() : requestAnimationFrame(step)); requestAnimationFrame(step) })
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
-  /** Lets the user drag a rectangle over the page. Resolves with CSS-pixel coordinates in the viewport. */
   function selectArea(label) {
     return new Promise((resolve) => {
       const host = document.createElement('div')
@@ -196,13 +299,19 @@
   api.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     if (!msg) return
     if (msg.type === 'mask:clear') {
-      clearLiveMask()
+      // Re-read storage so "always mask" survives a recording stop hard-clear.
+      api.storage.local
+        .get(['lcMask', 'lcAlwaysMask'])
+        .then((v) => {
+          if (v.lcMask || v.lcAlwaysMask) setMask(true)
+          else clearLiveMask()
+        })
+        .catch(() => clearLiveMask())
       sendResponse({ ok: true })
       return true
     }
     if (window.top !== window) return
     if (msg.type === 'viewport') {
-      clearLiveMask()
       tag(document)
       sendResponse({
         screenX: window.screenX,

@@ -2,26 +2,376 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <title>Rekoto mask test login</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Northline · Sign in</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet" />
     <style>
-      body { font-family: system-ui, sans-serif; background: #f4f4f4; display: grid; place-items: center; min-height: 100vh; margin: 0; }
-      form { background: #fff; padding: 32px; border-radius: 12px; width: 360px; box-shadow: 0 8px 30px rgba(0,0,0,.08); }
-      label { display: block; font-size: 13px; margin: 12px 0 6px; }
-      input { width: 100%; box-sizing: border-box; padding: 10px 12px; font-size: 16px; border: 1px solid #ccc; border-radius: 8px; }
-      button { margin-top: 18px; width: 100%; padding: 12px; border: 0; border-radius: 8px; background: #141414; color: #fff; font-weight: 600; }
-      h1 { margin: 0 0 8px; font-size: 22px; }
-      p { margin: 0 0 16px; color: #666; font-size: 13px; }
+      :root {
+        --bg0: #0c1118;
+        --bg1: #141b24;
+        --panel: #f7f4ef;
+        --ink: #141414;
+        --muted: #5c6570;
+        --line: #d8d2c8;
+        --accent: #e2a100;
+        --ok: #1f7a4c;
+        --bad: #b42318;
+        --dash: #101820;
+        --dash-panel: #182230;
+        --dash-line: #2a3644;
+        --dash-muted: #9aa6b2;
+      }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; min-height: 100%; }
+      body {
+        font-family: "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif;
+        color: var(--ink);
+        background:
+          radial-gradient(900px 480px at 12% -10%, rgba(226, 161, 0, 0.22), transparent 55%),
+          radial-gradient(700px 420px at 90% 10%, rgba(70, 120, 180, 0.18), transparent 50%),
+          linear-gradient(160deg, var(--bg0), var(--bg1) 55%, #0a0f14);
+      }
+      body.authed {
+        background: linear-gradient(180deg, #0b1219, #121a24 40%, #0e151d);
+        color: #eef2f6;
+      }
+      .wrap {
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        padding: 32px 16px;
+      }
+      .card {
+        width: min(420px, 100%);
+        background: var(--panel);
+        border-radius: 18px;
+        padding: 28px 28px 24px;
+        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin-bottom: 18px;
+      }
+      .mark {
+        width: 34px;
+        height: 34px;
+        border-radius: 10px;
+        background: linear-gradient(145deg, #ffc400, #c88700);
+        box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
+      }
+      .brand strong { font-size: 15px; letter-spacing: -0.02em; }
+      .brand span { display: block; color: var(--muted); font-size: 12px; font-weight: 500; }
+      h1 { margin: 0 0 6px; font-size: 26px; letter-spacing: -0.03em; }
+      .lede { margin: 0 0 20px; color: var(--muted); font-size: 14px; line-height: 1.45; }
+      label { display: block; font-size: 13px; font-weight: 600; margin: 0 0 7px; }
+      .field { margin-bottom: 14px; }
+      input[type="email"],
+      input[type="password"],
+      input[type="text"] {
+        width: 100%;
+        height: 44px;
+        padding: 0 14px;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        background: #fff;
+        font: 500 15px/1 "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif;
+        color: var(--ink);
+      }
+      input:focus {
+        outline: 2px solid rgba(226, 161, 0, 0.45);
+        outline-offset: 1px;
+        border-color: #c9a24a;
+      }
+      .pw-wrap {
+        position: relative;
+      }
+      .pw-wrap input {
+        width: 100%;
+        padding-right: 108px;
+      }
+      .toggle {
+        position: absolute;
+        top: 50%;
+        right: 6px;
+        transform: translateY(-50%);
+        height: 32px;
+        min-width: 88px;
+        padding: 0 10px;
+        border-radius: 8px;
+        border: 1px solid var(--line);
+        background: #f3efe8;
+        color: var(--ink);
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        font: 700 12px/1 "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif;
+        letter-spacing: 0.01em;
+      }
+      .toggle:hover { background: #ebe4d8; }
+      .toggle:focus-visible {
+        outline: 2px solid rgba(226, 161, 0, 0.45);
+        outline-offset: 1px;
+      }
+      .toggle svg {
+        width: 16px;
+        height: 16px;
+        flex: 0 0 auto;
+      }
+      .toggle .icon-off { display: none; }
+      .toggle[aria-pressed="true"] {
+        background: #141414;
+        color: #fff;
+        border-color: #141414;
+      }
+      .toggle[aria-pressed="true"] .icon-on { display: none; }
+      .toggle[aria-pressed="true"] .icon-off { display: block; }
+      .toggle[aria-pressed="true"] .toggle-label::before { content: "Hide"; }
+      .toggle .toggle-label::before { content: "Show"; }
+      .hint { margin: 8px 0 0; color: var(--muted); font-size: 12px; }
+      .error {
+        display: none;
+        margin: 0 0 12px;
+        padding: 10px 12px;
+        border-radius: 10px;
+        background: #fdeceb;
+        color: var(--bad);
+        font-size: 13px;
+        font-weight: 600;
+      }
+      .error.show { display: block; }
+      .actions { margin-top: 18px; display: grid; gap: 10px; }
+      .btn {
+        height: 46px;
+        border: 0;
+        border-radius: 11px;
+        background: #141414;
+        color: #fff;
+        font: 700 14px/1 "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif;
+        cursor: pointer;
+      }
+      .btn:hover { background: #000; }
+      .btn:focus-visible { outline: 2px solid rgba(226, 161, 0, 0.55); outline-offset: 2px; }
+      .meta { margin: 14px 0 0; color: var(--muted); font-size: 12px; text-align: center; }
+      .meta code {
+        font: 600 12px/1 ui-monospace, "Cascadia Code", Consolas, monospace;
+        background: rgba(0, 0, 0, 0.06);
+        padding: 2px 6px;
+        border-radius: 6px;
+      }
+
+      /* Dashboard */
+      .dash { display: none; width: min(960px, 100%); }
+      body.authed #login-view { display: none; }
+      body.authed .dash { display: block; }
+      .top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        margin-bottom: 22px;
+      }
+      .top h2 { margin: 0; font-size: 22px; letter-spacing: -0.03em; }
+      .top p { margin: 4px 0 0; color: var(--dash-muted); font-size: 13px; }
+      .ghost {
+        height: 40px;
+        padding: 0 14px;
+        border-radius: 10px;
+        border: 1px solid var(--dash-line);
+        background: transparent;
+        color: #eef2f6;
+        font: 600 13px/1 "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif;
+        cursor: pointer;
+      }
+      .ghost:hover { background: rgba(255, 255, 255, 0.04); }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 14px;
+      }
+      @media (max-width: 720px) {
+        .grid { grid-template-columns: 1fr; }
+      }
+      .tile {
+        background: var(--dash-panel);
+        border: 1px solid var(--dash-line);
+        border-radius: 14px;
+        padding: 16px;
+        min-height: 120px;
+      }
+      .tile .k { color: var(--dash-muted); font-size: 12px; font-weight: 600; margin-bottom: 10px; }
+      .tile .v { font-size: 28px; font-weight: 700; letter-spacing: -0.03em; }
+      .tile .s { margin-top: 8px; color: #7dcea0; font-size: 12px; font-weight: 600; }
+      .panel {
+        margin-top: 14px;
+        background: var(--dash-panel);
+        border: 1px solid var(--dash-line);
+        border-radius: 14px;
+        padding: 16px 18px;
+      }
+      .panel h3 { margin: 0 0 8px; font-size: 15px; }
+      .panel p { margin: 0; color: var(--dash-muted); font-size: 13px; line-height: 1.5; }
     </style>
   </head>
   <body>
-    <form onsubmit="event.preventDefault()">
-      <h1>Sign in</h1>
-      <p>Type a visible password. The recording should cover it; this page must not.</p>
-      <label for="email">Email</label>
-      <input id="email" name="email" type="email" value="demo@rekoto.test" autocomplete="username" />
-      <label for="password">Password</label>
-      <input id="password" name="password" type="password" autocomplete="current-password" />
-      <button type="submit">Continue</button>
-    </form>
+    <div class="wrap">
+      <div id="login-view" class="card">
+        <div class="brand">
+          <div class="mark" aria-hidden="true"></div>
+          <div>
+            <strong>Northline</strong>
+            <span>Dummy ops dashboard</span>
+          </div>
+        </div>
+        <h1>Sign in</h1>
+        <p class="lede">Use this page to test Rekoto password masking. Sign in to open the dashboard.</p>
+
+        <div id="error" class="error" role="alert">Wrong email or password.</div>
+
+        <form id="login-form" autocomplete="on">
+          <div class="field">
+            <label for="email">Email</label>
+            <input id="email" name="email" type="email" value="demo@rekoto.test" autocomplete="username" required />
+          </div>
+
+          <div class="field">
+            <label for="password">Password</label>
+            <div class="pw-wrap">
+              <input
+                id="password"
+                name="password"
+                type="password"
+                autocomplete="current-password"
+                required
+                placeholder="Enter password"
+              />
+              <button
+                type="button"
+                class="toggle"
+                id="toggle-password"
+                aria-label="Show password"
+                aria-pressed="false"
+                aria-controls="password"
+                title="Show password"
+              >
+                <!-- Eye on: password hidden, click to reveal -->
+                <svg class="icon-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" />
+                  <circle cx="12" cy="12" r="3" />
+                </svg>
+                <!-- Eye off: password visible, click to hide -->
+                <svg class="icon-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M3 3l18 18" />
+                  <path d="M10.6 10.6a2 2 0 0 0 2.8 2.8" />
+                  <path d="M9.9 5.2A10.4 10.4 0 0 1 12 5c6.5 0 10 7 10 7a17.5 17.5 0 0 1-4.1 4.8" />
+                  <path d="M6.1 6.1A17.4 17.4 0 0 0 2 12s3.5 7 10 7a10.3 10.3 0 0 0 4.2-.9" />
+                </svg>
+                <span class="toggle-label"></span>
+              </button>
+            </div>
+            <p class="hint">Any password works. Use Show / Hide to toggle the eye.</p>
+          </div>
+
+          <div class="actions">
+            <button class="btn" type="submit">Continue to dashboard</button>
+          </div>
+        </form>
+        <p class="meta">Demo account <code>demo@rekoto.test</code> · password anything</p>
+      </div>
+
+      <section class="dash" id="dashboard" aria-label="Dashboard">
+        <div class="top">
+          <div>
+            <h2>Operations</h2>
+            <p id="welcome">Signed in</p>
+          </div>
+          <button type="button" class="ghost" id="sign-out">Sign out</button>
+        </div>
+        <div class="grid">
+          <div class="tile">
+            <div class="k">Active sessions</div>
+            <div class="v">128</div>
+            <div class="s">+6% vs yesterday</div>
+          </div>
+          <div class="tile">
+            <div class="k">Failed logins</div>
+            <div class="v">3</div>
+            <div class="s">Within normal range</div>
+          </div>
+          <div class="tile">
+            <div class="k">Masked fields</div>
+            <div class="v">On</div>
+            <div class="s">Ready for Rekoto test</div>
+          </div>
+        </div>
+        <div class="panel">
+          <h3>Mask check</h3>
+          <p>
+            Record this login page with Rekoto, type a password, toggle show/hide, then sign in.
+            The saved video should cover the password field. After you stop, this page should look normal again.
+          </p>
+        </div>
+      </section>
+    </div>
+
+    <script>
+      const form = document.getElementById('login-form')
+      const email = document.getElementById('email')
+      const password = document.getElementById('password')
+      const toggle = document.getElementById('toggle-password')
+      const error = document.getElementById('error')
+      const welcome = document.getElementById('welcome')
+      const signOut = document.getElementById('sign-out')
+
+      function setVisible(show) {
+        password.type = show ? 'text' : 'password'
+        toggle.setAttribute('aria-pressed', show ? 'true' : 'false')
+        toggle.setAttribute('aria-label', show ? 'Hide password' : 'Show password')
+        toggle.title = show ? 'Hide password' : 'Show password'
+      }
+
+      toggle.addEventListener('click', () => {
+        setVisible(password.type === 'password')
+        password.focus()
+      })
+
+      form.addEventListener('submit', (e) => {
+        e.preventDefault()
+        error.classList.remove('show')
+        const user = email.value.trim().toLowerCase()
+        if (!user || !password.value) {
+          error.textContent = 'Enter email and password.'
+          error.classList.add('show')
+          return
+        }
+        if (user !== 'demo@rekoto.test') {
+          error.textContent = 'Use demo@rekoto.test (any password).'
+          error.classList.add('show')
+          return
+        }
+        sessionStorage.setItem('northline-user', user)
+        welcome.textContent = `Signed in as ${user}`
+        document.body.classList.add('authed')
+        setVisible(false)
+        password.value = ''
+      })
+
+      signOut.addEventListener('click', () => {
+        sessionStorage.removeItem('northline-user')
+        document.body.classList.remove('authed')
+        password.focus()
+      })
+
+      const existing = sessionStorage.getItem('northline-user')
+      if (existing) {
+        welcome.textContent = `Signed in as ${existing}`
+        document.body.classList.add('authed')
+      }
+    </script>
   </body>
 </html>

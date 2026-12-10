@@ -251,9 +251,9 @@ export default function SettingsView({ settings, update }: Props) {
           <Section
             id="privacy"
             title="Browser privacy"
-            desc="Needs the Rekoto extension connected. Password covers go into the video only — you can still see what you type. Crops tabs, address bar, and bookmarks. Chrome’s own password popups are browser UI and are not covered; minimize them or use clean desktop."
+            desc="Needs the Rekoto extension connected. While recording, password fields are covered in the capture. A small peek chip (hidden from the video) shows what you type. Fields return to normal when you stop. Chrome’s own password popups are browser UI and are not covered."
           >
-            <Row label="Mask sensitive fields" desc="In the recording, cover passwords, one-time codes and card numbers. Your screen stays readable while you type.">
+            <Row label="Mask sensitive fields" desc="Cover passwords, one-time codes and card numbers in the recording. A peek chip shows the live value to you only.">
               <Switch checked={settings.maskPasswords} onChange={(v) => void update({ maskPasswords: v })} />
             </Row>
             <Row label="Hide browser toolbars" desc="Crop tabs, the address bar and the bookmarks bar so only the page is in the video.">

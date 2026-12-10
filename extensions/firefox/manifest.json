@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Rekoto Recorder",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Screenshots (visible, full page, area, screen), annotation, text extraction and screen recording with the Rekoto desktop app. Masks passwords and hides bookmarks while recording.",
   "browser_specific_settings": {
     "gecko": {

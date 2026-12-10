@@ -345,6 +345,9 @@ async function onExtensionMessage(msg: ExtMessage, reply: Reply): Promise<void> 
     case 'viewport':
       recorder.handleViewport(msg.browser, msg.title, msg.info)
       break
+    case 'secret-peek':
+      recorder.handleSecretPeek(msg)
+      break
     case 'stop':
       await recorder.stop()
       break

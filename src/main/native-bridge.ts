@@ -30,6 +30,15 @@ export type ExtMessage =
   | { type: 'stop' }
   | { type: 'pause' }
   | { type: 'resume' }
+  | {
+      type: 'secret-peek'
+      value: string | null
+      screenX: number
+      screenY: number
+      w: number
+      h: number
+      dpr?: number
+    }
 
 /** Recording choices made in the extension popup. */
 export interface ExtStartOptions {
